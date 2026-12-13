@@ -36,6 +36,8 @@ describe('Integration: Alur Reservasi Booking & Pelacakan Plat Nomor', () => {
 
   describe('POST /booking/kirim', () => {
     it('berhasil menyimpan reservasi booking dan mengarahkan kembali ke halaman beranda', async () => {
+      const tomorrow = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+
       vi.spyOn(BookingModel, 'create').mockResolvedValue({
         id: 'BK-99',
         nama_pelanggan: 'Dimas Saputra',
@@ -43,7 +45,7 @@ describe('Integration: Alur Reservasi Booking & Pelacakan Plat Nomor', () => {
         tipe_motor: 'Honda Vario 160',
         layanan_nama: 'Servis Rutin',
         jam_booking: '10:00 WIB',
-        tanggal_booking: '2026-11-28',
+        tanggal_booking: tomorrow,
       });
 
       const response = await request(app)
@@ -54,7 +56,7 @@ describe('Integration: Alur Reservasi Booking & Pelacakan Plat Nomor', () => {
           motor: 'Honda Vario 160',
           plat: 'AB 1234 CD',
           layanan_id: 'L-01',
-          tanggal: '2026-11-28',
+          tanggal: tomorrow,
           jam: '10:00 WIB',
           keluhan: 'Ganti oli rutin',
         });
