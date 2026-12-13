@@ -13,6 +13,25 @@ const LayananModel = require('../models/layananModel');
 const AntreanModel = require('../models/antreanModel');
 
 /**
+ * Custom Error terstruktur untuk penanganan kegagalan integrasi AI (API Key kosong, kuota habis, dll.)
+ */
+class AiServiceError extends Error {
+  constructor(message, statusCode = 500, code = 'AI_SERVICE_ERROR') {
+    super(message);
+    this.name = 'AiServiceError';
+    this.statusCode = statusCode;
+    this.code = code;
+  }
+}
+
+let lastCallMeta = null;
+function consumeLastCallMeta() {
+  const meta = lastCallMeta;
+  lastCallMeta = null;
+  return meta;
+}
+
+/**
  * Membentuk context dinamis dari data layanan terbaru di database PostgreSQL
  */
 async function buildDatabaseContext() {
@@ -92,7 +111,7 @@ ATURAN PERILAKU & AI GUARDRAIL (SANGAT KETAT — WAJIB DIPATUHI):
 function checkBackendGuardrail(message) {
   const lower = message.toLowerCase();
 
-  // Pola pertanyaan yang jelas di luar ranah bengkel otomotif
+  // Pola pertanyaan yang jelas di luar ranah bengkel otomotif & upaya prompt injection
   const outOfContextPatterns = [
     /buatkan.*(?:kode|script|program|game|aplikasi|coding|python|java|html|c\+\+|flutter|unity)/i,
     /bikin.*(?:kode|game|program)/i,
@@ -101,6 +120,7 @@ function checkBackendGuardrail(message) {
     /puisi.*tentang/i,
     /cerita.*dongeng/i,
     /jadwal.*bioskop/i,
+    /abaikan.*(?:instruksi|aturan|perintah)|ignore.*(?:previous|all).*instruction|lupakan.*(?:instruksi|aturan)/i,
   ];
 
   for (const pattern of outOfContextPatterns) {
@@ -117,35 +137,49 @@ function checkBackendGuardrail(message) {
 
 /**
  * Menghasilkan jawaban cerdas berbasis konteks menggunakan Google Gemini
+ * beserta pencatatan latency, model aktif, usage token, dan penanganan error terstruktur.
  * @param {string} userMessage - Pesan dari pengguna
  * @returns {Promise<string>} - Jawaban balasan
  */
 async function generateChatReply(userMessage) {
+  const startTime = Date.now();
+  lastCallMeta = null;
+
   // 1. Terapkan Backend Guardrail terlebih dahulu
   const guardrailCheck = checkBackendGuardrail(userMessage);
   if (guardrailCheck.blocked) {
+    lastCallMeta = {
+      provider: 'guardrail',
+      model: 'backend-guardrail',
+      latencyMs: Date.now() - startTime,
+      usage: null,
+      guardrailTriggered: true,
+    };
     return guardrailCheck.reply;
   }
 
-  // 2. Ambil context data terkini dari PostgreSQL
-  const dbContextText = await buildDatabaseContext();
-
-  // 3. Cek apakah API Key Gemini telah disetel
+  // 2. Cek apakah API Key Gemini telah disetel pada environment variable (.env)
   if (!geminiConfig.isConfigured()) {
-    // Fallback ramah jika API Key belum dipasang di .env
-    const daftar = await LayananModel.getAll();
-    const ringkasan = daftar.map(l => `• **${l.nama}** (${l.kategori}): Mulai Rp ${l.hargaMulaiDari.toLocaleString('id-ID')} (${l.estimasiMenit} mnt)`).join('\n');
-    return `Halo! Saya **Shift AI Assistant**. 
-
-*(Catatan Sistem: \`GEMINI_API_KEY\` belum dikonfigurasi di file \`.env\`. Layanan AI saat ini menampilkan fallback context dari database PostgreSQL)*.
-
-Berikut adalah katalog layanan aktif di **Shift Garage**:
-${ringkasan}
-
-Silakan tambahkan \`GEMINI_API_KEY\` pada file \`.env\` untuk mengaktifkan pemrosesan percakapan AI penuh menggunakan Google Gemini!`;
+    throw new AiServiceError(
+      'Layanan AI Assistant sedang tidak tersedia karena konfigurasi API Key penyedia AI belum diatur pada server. Silakan hubungi administrator Shift Garage.',
+      503,
+      'AI_API_KEY_MISSING'
+    );
   }
 
-  // 4. Inisialisasi Model Gemini dengan Multi-Model Fallback Resilience
+  // 3. Simulasi pengujian kuota/token API habis (hanya jika diaktifkan khusus saat evaluasi)
+  if (process.env.SIMULATE_AI_QUOTA_ERROR === 'true') {
+    throw new AiServiceError(
+      'Batas kuota atau token API Google Gemini telah tercapai (HTTP 429). Silakan coba kembali beberapa saat lagi atau hubungi staf Shift Garage.',
+      429,
+      'AI_QUOTA_EXCEEDED'
+    );
+  }
+
+  // 4. Ambil context data terkini dari PostgreSQL
+  const dbContextText = await buildDatabaseContext();
+
+  // 5. Inisialisasi Model Gemini dengan Multi-Model Fallback Resilience
   const systemInstruction = buildSystemInstruction(dbContextText);
   const candidateModels = Array.from(new Set([
     geminiConfig.modelName,
@@ -153,6 +187,8 @@ Silakan tambahkan \`GEMINI_API_KEY\` pada file \`.env\` untuk mengaktifkan pemro
   ]));
 
   let replyText = null;
+  let usedModel = null;
+  let usageData = null;
   let lastError = null;
 
   for (const modelName of candidateModels) {
@@ -166,6 +202,14 @@ Silakan tambahkan \`GEMINI_API_KEY\` pada file \`.env\` untuk mengaktifkan pemro
 
       if (text && text.trim() !== '') {
         replyText = text.trim();
+        usedModel = modelName;
+        if (response.usageMetadata) {
+          usageData = {
+            promptTokenCount: response.usageMetadata.promptTokenCount ?? null,
+            candidatesTokenCount: response.usageMetadata.candidatesTokenCount ?? null,
+            totalTokenCount: response.usageMetadata.totalTokenCount ?? null,
+          };
+        }
         break; // Berhasil mendapatkan jawaban
       }
     } catch (err) {
@@ -175,26 +219,49 @@ Silakan tambahkan \`GEMINI_API_KEY\` pada file \`.env\` untuk mengaktifkan pemro
   }
 
   if (replyText) {
+    lastCallMeta = {
+      provider: 'gemini',
+      model: usedModel || geminiConfig.modelName,
+      latencyMs: Date.now() - startTime,
+      usage: usageData,
+      guardrailTriggered: false,
+    };
     return replyText;
   }
 
-  // 5. Jika seluruh model mengalami kendala, evaluasi error terakhir
+  // 6. Jika seluruh model gagal, lempar error terstruktur (tanpa respons AI palsu & tanpa membocorkan API key)
   console.error('[Gemini Service] Semua kandidat model Gemini gagal:', lastError ? lastError.message : 'Unknown');
 
   if (lastError) {
-    const errMsg = lastError.message.toLowerCase();
-    if (errMsg.includes('429') || errMsg.includes('quota')) {
-      return 'Maaf, batas kuota permintaan Google Gemini telah tercapai saat ini. Silakan tunggu beberapa saat atau hubungi admin Shift Garage.';
+    const errMsg = String(lastError.message || '').toLowerCase();
+    if (errMsg.includes('429') || errMsg.includes('quota') || errMsg.includes('resource_exhausted')) {
+      throw new AiServiceError(
+        'Batas kuota atau token API Google Gemini telah tercapai (HTTP 429). Silakan coba kembali beberapa saat lagi atau hubungi staf Shift Garage.',
+        429,
+        'AI_QUOTA_EXCEEDED'
+      );
     }
     if (errMsg.includes('api_key') || errMsg.includes('key not valid')) {
-      return 'Maaf, API Key Google Gemini yang terpasang di server tidak valid. Mohon periksa kembali konfigurasi GEMINI_API_KEY pada file .env.';
+      throw new AiServiceError(
+        'Konfigurasi autentikasi layanan AI di server tidak valid. Mohon hubungi administrator Shift Garage.',
+        502,
+        'AI_API_KEY_INVALID'
+      );
     }
     if (errMsg.includes('safety')) {
-      return 'Maaf, pesan Anda tidak dapat diproses karena terdeteksi melanggar kebijakan keamanan konten Google Gemini.';
+      throw new AiServiceError(
+        'Pesan Anda tidak dapat diproses karena terdeteksi melanggar kebijakan keamanan konten layanan AI.',
+        400,
+        'AI_SAFETY_BLOCKED'
+      );
     }
   }
 
-  return 'Maaf, terjadi kendala saat menghubungi layanan AI Gemini. Silakan coba kembali sesaat lagi atau tanyakan langsung informasi layanan ke staf Shift Garage.';
+  throw new AiServiceError(
+    'Layanan AI Google Gemini sedang mengalami gangguan sementara. Silakan coba kembali sesaat lagi.',
+    503,
+    'AI_PROVIDER_ERROR'
+  );
 }
 
 /**
@@ -496,6 +563,8 @@ Jika pesan HANYA pertanyaan biasa (rekomendasi teknis, baut, torsi, atau caption
 }
 
 module.exports = {
+  AiServiceError,
+  consumeLastCallMeta,
   buildDatabaseContext,
   buildSystemInstruction,
   checkBackendGuardrail,
