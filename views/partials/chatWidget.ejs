@@ -323,7 +323,6 @@
     } catch (err) {
       console.error('Shift AI request error:', err);
       showShiftAiError(err.message || 'Gagal menghubungi server.');
-      appendShiftAiMessage('ai', 'Maaf, terjadi kesalahan saat menghubungi asisten AI: ' + err.message);
     } finally {
       shiftAiIsLoading = false;
       sendBtn.disabled = false;

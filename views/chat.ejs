@@ -324,7 +324,7 @@
       fullForm.dispatchEvent(new Event('submit', { cancelable: true }));
     }
 
-    function appendMessageFull(sender, text) {
+    function appendMessageFull(sender, text, meta = null) {
       const row = document.createElement('div');
       row.className = sender === 'user' ? 'flex justify-end' : 'flex items-start gap-3.5';
 
@@ -336,21 +336,36 @@
         `;
       } else {
         const formatted = formatAiMarkdown(text);
+        let metaText = 'Shift AI Assistant &bull; Google Gemini';
+        if (meta) {
+          const parts = [escapeHtml(meta.model || 'Gemini')];
+          if (typeof meta.latencyMs === 'number') parts.push(`${meta.latencyMs} ms`);
+          if (meta.usage && typeof meta.usage.totalTokenCount === 'number') {
+            parts.push(`${meta.usage.totalTokenCount} tokens`);
+          }
+          metaText = `Shift AI &bull; ${parts.join(' &bull; ')}`;
+        }
         row.innerHTML = `
           <div class="w-9 h-9 rounded-2xl bg-gold-400 text-navy-950 font-black flex items-center justify-center text-sm shrink-0 shadow-gold-sm mt-0.5">
             <i class="fa-solid fa-robot"></i>
           </div>
           <div class="max-w-[85%] bg-white p-5 rounded-3xl rounded-tl-sm border border-slate-200/80 text-slate-800 text-xs sm:text-sm shadow-card space-y-2 leading-relaxed">
             <div class="prose prose-xs sm:prose-sm text-slate-800">${formatted}</div>
-            <div class="pt-2 border-t border-slate-100 text-[10px] text-slate-400 font-mono flex items-center justify-between">
-              <span>Shift AI Assistant &bull; Google Gemini</span>
-              <button onclick="navigator.clipboard.writeText('${escapeJsString(text)}')" class="hover:text-gold-600 transition flex items-center gap-1 font-sans text-xs">
+            <div class="pt-2 border-t border-slate-100 text-[10px] text-slate-400 font-mono flex items-center justify-between gap-2">
+              <span>${metaText}</span>
+              <button type="button" data-copy-btn class="hover:text-gold-600 transition flex items-center gap-1 font-sans text-xs cursor-pointer">
                 <i class="fa-regular fa-copy"></i>
                 <span>Salin</span>
               </button>
             </div>
           </div>
         `;
+        const copyBtn = row.querySelector('[data-copy-btn]');
+        if (copyBtn) {
+          copyBtn.addEventListener('click', () => {
+            navigator.clipboard.writeText(String(text || ''));
+          });
+        }
       }
 
       fullMessages.appendChild(row);
@@ -399,14 +414,13 @@
         }
 
         if (data.success && data.data && data.data.reply) {
-          appendMessageFull('ai', data.data.reply);
+          appendMessageFull('ai', data.data.reply, data.data.meta || null);
         } else {
           throw new Error('Respons backend tidak memiliki format yang valid.');
         }
       } catch (err) {
         console.error('Chat error:', err);
         showFullError(err.message || 'Gagal terhubung ke server.');
-        appendMessageFull('ai', 'Maaf, terjadi kesalahan: ' + err.message);
       } finally {
         fullChatLoading = false;
         fullSendBtn.disabled = false;
