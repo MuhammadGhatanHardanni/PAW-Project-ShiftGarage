@@ -23,20 +23,35 @@ const ChatController = {
 
       // Panggil service Gemini untuk memproses context & prompt
       const reply = await geminiService.generateChatReply(userMessage);
+      const meta = typeof geminiService.consumeLastCallMeta === 'function'
+        ? geminiService.consumeLastCallMeta()
+        : null;
+
+      const dataPayload = {
+        reply: reply,
+        timestamp: new Date().toISOString(),
+      };
+      if (meta) {
+        dataPayload.meta = meta;
+      }
 
       // Kembalikan response JSON sesuai spesifikasi tugas
       return res.status(200).json({
         success: true,
-        data: {
-          reply: reply,
-          timestamp: new Date().toISOString(),
-        },
+        data: dataPayload,
       });
     } catch (err) {
       console.error('[ChatController] Error saat memproses chat:', err);
-      return res.status(500).json({
+      const statusCode = err && err.statusCode ? err.statusCode : 500;
+      const errorCode = err && err.code ? err.code : 'INTERNAL_SERVER_ERROR';
+      const userMessageErr = err && err.statusCode
+        ? err.message
+        : 'Terjadi kesalahan pada server saat memproses balasan AI.';
+
+      return res.status(statusCode).json({
         success: false,
-        pesan: 'Terjadi kesalahan pada server saat memproses balasan AI.',
+        code: errorCode,
+        pesan: userMessageErr,
         error: process.env.NODE_ENV === 'development' ? err.message : undefined,
       });
     }
