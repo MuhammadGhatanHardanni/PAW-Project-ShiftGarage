@@ -4,9 +4,10 @@
  * Seluruh operasi terhubung ke PostgreSQL melalui LayananModel (MVC).
  */
 
-const LayananModel = require('../models/layananModel');
-const config       = require('../config');
-const { sekarang } = require('../utils/formatter');
+const LayananModel   = require('../models/layananModel');
+const layananService = require('../services/layanan.service');
+const config         = require('../config');
+const { sekarang }   = require('../utils/formatter');
 
 /**
  * GET /api/status
@@ -45,7 +46,7 @@ exports.status = async (req, res) => {
  */
 exports.produk = async (req, res) => {
   try {
-    const data = await LayananModel.getAll();
+    const data = await layananService.getAllLayanan();
     res.status(200).json({
       sukses : true,
       jumlah : data.length,
@@ -67,7 +68,7 @@ exports.produk = async (req, res) => {
 exports.detailProduk = async (req, res) => {
   try {
     const { id } = req.params;
-    const item = await LayananModel.getById(id);
+    const item = await layananService.getLayananById(id);
 
     if (!item) {
       return res.status(404).json({

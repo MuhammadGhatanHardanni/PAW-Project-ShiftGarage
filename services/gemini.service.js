@@ -8,9 +8,10 @@
  * Mahasiswa: Muhammad Ghatan Hardanni - 20240140182
  */
 
-const geminiConfig = require('../config/gemini');
-const LayananModel = require('../models/layananModel');
-const AntreanModel = require('../models/antreanModel');
+const geminiConfig   = require('../config/gemini');
+const LayananModel   = require('../models/layananModel');
+const layananService = require('./layanan.service');
+const AntreanModel   = require('../models/antreanModel');
 
 /**
  * Custom Error terstruktur untuk penanganan kegagalan integrasi AI (API Key kosong, kuota habis, dll.)
@@ -36,7 +37,7 @@ function consumeLastCallMeta() {
  */
 async function buildDatabaseContext() {
   try {
-    const daftarLayanan = await LayananModel.getAll();
+    const daftarLayanan = await layananService.getAllLayanan();
 
     if (!daftarLayanan || daftarLayanan.length === 0) {
       return 'Saat ini belum ada data layanan yang tercatat di database.';

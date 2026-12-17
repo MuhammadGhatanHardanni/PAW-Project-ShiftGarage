@@ -12,6 +12,8 @@
 const LayananModel     = require('../models/layananModel');
 const BookingModel     = require('../models/bookingModel');
 const AntreanModel     = require('../models/antreanModel');
+const layananService   = require('../services/layanan.service');
+const bookingService   = require('../services/booking.service');
 const config           = require('../config');
 const { formatRupiah } = require('../utils/formatter');
 
@@ -38,7 +40,7 @@ function isBookingRateLimited(ip) {
 exports.index = async (req, res) => {
   try {
     const [layanan, antrean] = await Promise.all([
-      LayananModel.getAll(),
+      layananService.getAllLayanan(),
       AntreanModel.getAll(),
     ]);
 
@@ -185,8 +187,8 @@ exports.formBooking = async (req, res) => {
       if (l) namaLayanan = l.nama;
     }
 
-    // 8. SIMPAN SEBAGAI PESANAN MASUK (Status: menunggu_konfirmasi)
-    const newBooking = await BookingModel.create({
+    // 8. SIMPAN SEBAGAI PESANAN MASUK + OTOMATIS KIRIM NOTIFIKASI TELEGRAM (DRY via bookingService)
+    const newBooking = await bookingService.createBooking({
       nama_pelanggan : cleanNama,
       no_whatsapp    : formattedWa,
       tipe_motor     : cleanMotor,
@@ -266,35 +268,11 @@ exports.layanan = async (req, res) => {
 exports.terimaBooking = async (req, res) => {
   try {
     const { id } = req.params;
-    const booking = await BookingModel.getById(id);
+    const result = await bookingService.acceptBookingToPit(id);
 
-    if (!booking) {
+    if (!result) {
       return res.redirect('/admin?tab=pesanan&notif=Pesanan+tidak+ditemukan&tipe=error');
     }
-
-    // Ubah status booking
-    await BookingModel.updateStatus(id, 'diterima_antrean');
-
-    // Cari estimasi harga layanan jika ada
-    let estimasiBiaya = 75000;
-    if (booking.layanan_id) {
-      const l = await LayananModel.getById(booking.layanan_id);
-      if (l) estimasiBiaya = l.hargaMulaiDari || l.harga_mulai_dari || 75000;
-    }
-
-    // Masukkan ke Antrean Pit
-    await AntreanModel.create({
-      nama_pelanggan : booking.nama_pelanggan,
-      no_whatsapp    : booking.no_whatsapp,
-      tipe_motor     : booking.tipe_motor,
-      no_polisi      : booking.no_polisi,
-      layanan_nama   : booking.layanan_nama,
-      biaya          : estimasiBiaya,
-      pit_nomor      : 'Pit 1',
-      mekanik        : 'Pak Vinsen',
-      status         : 'menunggu',
-      catatan_servis : booking.keluhan || 'Pesanan online',
-    });
 
     res.redirect('/admin?tab=kanban&notif=Pesanan+berhasil+diterima+dan+masuk+ke+Antrean+Pit!&tipe=success');
   } catch (err) {
@@ -350,7 +328,7 @@ exports.updateStatusAntrean = async (req, res) => {
     }
 
     if (status) {
-      await AntreanModel.updateStatus(id, status);
+      await bookingService.updateAntreanStatus(id, status);
     }
 
     res.redirect('/admin?tab=kanban&notif=Status+antrean+pit+berhasil+diperbarui&tipe=success');
@@ -371,7 +349,7 @@ exports.tambahAntreanManual = async (req, res) => {
       return res.redirect('/admin?tab=kanban&notif=Nama+dan+tipe+motor+wajib+diisi&tipe=error');
     }
 
-    await AntreanModel.create({
+    await bookingService.createWalkinAntrean({
       nama_pelanggan : String(nama).trim() + ' (Walk-in)',
       no_whatsapp    : whatsapp ? String(whatsapp).trim() : '-',
       tipe_motor     : String(motor).trim(),
