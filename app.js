@@ -18,10 +18,12 @@ require('dotenv').config();
 const express = require('express');
 const path    = require('path');
 
-const config  = require('./config');
-const logger  = require('./middlewares/logger');
-const routes  = require('./routes');
-const initDb  = require('./config/initDb');
+const config          = require('./config');
+const logger          = require('./middlewares/logger');
+const routes          = require('./routes');
+const initDb          = require('./config/initDb');
+const telegramConfig  = require('./config/telegram');
+const { startBot, stopBot } = require('./bot/bot');
 
 const app = express();
 
@@ -74,10 +76,23 @@ async function startServer() {
     console.log(`\x1b[36m║\x1b[0m  ⚡ REST API     : \x1b[32mhttp://localhost:${config.port}/api/produk\x1b[0m             \x1b[36m║\x1b[0m`);
     console.log(`\x1b[36m║\x1b[0m  🔍 Status Server: \x1b[32mhttp://localhost:${config.port}/api/status\x1b[0m             \x1b[36m║\x1b[0m`);
     console.log(`\x1b[36m║\x1b[0m  🐘 Database     : PostgreSQL (${config.db.host}:${config.db.port}/${config.db.database})       \x1b[36m║\x1b[0m`);
+    console.log(`\x1b[36m║\x1b[0m  📨 Telegram Bot : ${telegramConfig.isConfigured() ? '\x1b[32mAktif (Long Polling)\x1b[0m' : '\x1b[33mBelum dikonfigurasi (.env)\x1b[0m'}            \x1b[36m║\x1b[0m`);
     console.log('\x1b[36m╚═══════════════════════════════════════════════════════════╝\x1b[0m');
     console.log('');
+
+    // Mulai Telegram Long Polling (hanya 1 proses aktif untuk 1 bot token)
+    startBot();
   });
 }
+
+process.on('SIGINT', () => {
+  stopBot();
+  process.exit(0);
+});
+process.on('SIGTERM', () => {
+  stopBot();
+  process.exit(0);
+});
 
 if (require.main === module) {
   startServer();
