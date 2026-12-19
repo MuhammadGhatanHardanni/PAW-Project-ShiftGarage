@@ -206,3 +206,22 @@ curl -X POST http://localhost:3000/api/chat \
    - Halaman khusus konsultasi servis otomotif dengan sidebar pedoman AI Guardrail, info jumlah data layanan yang diinjeksikan ke context, status model Gemini, dan area percakapan berukuran penuh.
 3. **Interactive API Playground (`views/index.ejs`)**:
    - Tab baru `POST /api/chat` di konsol beranda untuk menguji respons JSON langsung dari browser tanpa membuka tools eksternal.
+
+---
+
+## 📲 Integrasi Telegram Bot & Notifikasi Operasional
+
+Shift Garage terintegrasi dengan **Telegram Bot API** (mode *Long Polling* dengan *shared services* DRY):
+- **Notifikasi Otomatis ke Admin**: Booking masuk baru dari halaman web, penambahan antrean pit, serta perubahan status pengerjaan dikirim otomatis ke Telegram admin tanpa memblokir proses utama aplikasi (*non-blocking* / *graceful degradation*).
+- **Perintah Bot Interaktif**:
+  - `/start` — Menampilkan panduan dan daftar perintah bot.
+  - `/layanan` — Menampilkan katalog paket layanan servis beserta tarif & estimasi waktu dari PostgreSQL.
+  - `/pesanan` *(Khusus Admin)* — Menampilkan daftar pesanan booking yang menunggu konfirmasi.
+  - `/antrean` *(Khusus Admin)* — Menampilkan daftar antrean motor di pit bengkel.
+  - `/ringkasan` *(Khusus Admin)* — Menampilkan ringkasan operasional dan total omzet servis selesai.
+  - `/selesai <KODE_PIT>` *(Khusus Admin)* — Menandai antrean pit selesai langsung dari Telegram.
+
+### Menjalankan Pengujian Otomatis
+```bash
+npm test
+```
